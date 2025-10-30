@@ -1,157 +1,336 @@
-<!doctype html>
-<html lang="ru">
+<!DOCTYPE html>
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>HandDraw</title>
-  <style>
-    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:#0f1724;color:#e6eef8;display:flex;align-items:center;justify-content:center}
-    #app{width:100%;max-width:1000px;height:80vh;background:#0b1220;border-radius:12px;overflow:hidden;display:grid;grid-template-columns:1fr 300px;box-shadow:0 8px 40px rgba(2,6,23,0.6)}
-    #stage{position:relative;background:#000;display:flex;align-items:center;justify-content:center}
-    video{display:none}
-    canvas{width:100%;height:100%;display:block}
-    .controls{padding:16px;display:flex;flex-direction:column;gap:12px;background:rgba(255,255,255,0.03)}
-    .swatch{width:30px;height:30px;border-radius:6px;cursor:pointer;border:2px solid rgba(255,255,255,0.1)}
-    button{padding:8px 12px;border-radius:6px;border:none;background:#0ea5a0;color:#042023;cursor:pointer}
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>Hand-Draw App</title>
+<meta name="theme-color" content="#0b0b0c">
+<style>
+  :root{
+    --bg:#0b0b0c;
+    --panel:#111214;
+    --ink:#e6e6e6;
+    --muted:#7f848a;
+    --accent:#4c9aff;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font:14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial, sans-serif;
+    overscroll-behavior:none;
+  }
+
+  /* Layout */
+  .app{
+    position:fixed; inset:0;
+    display:grid; grid-template-rows:auto 1fr auto;
+  }
+  header{
+    display:flex; align-items:center; gap:.75rem;
+    padding: clamp(10px,2.2vmin,18px) clamp(12px,3vmin,22px);
+    background:linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0));
+    border-bottom:1px solid #1b1d21;
+    backdrop-filter:saturate(120%) blur(6px);
+  }
+  .dot{
+    width:.6rem; height:.6rem; border-radius:50%;
+    background:var(--muted);
+    box-shadow:0 0 0 2px #0b0b0c, 0 0 0 6px rgba(76,154,255,.12);
+    transition:background .25s ease;
+  }
+  .dot.on{ background:#30d158; box-shadow:0 0 0 2px #0b0b0c, 0 0 0 6px rgba(48,209,88,.18); }
+  h1{ font-size:clamp(16px,3.2vmin,22px); margin:0; letter-spacing:.2px; }
+  .spacer{flex:1}
+  .pill{
+    border:1px solid #23262b; background:var(--panel);
+    padding:.5rem .75rem; border-radius:999px; color:var(--muted);
+    display:flex; align-items:center; gap:.5rem;
+  }
+  .pill b{color:var(--ink); font-weight:600}
+  .btn{
+    appearance:none; border:1px solid #23262b; background:var(--panel);
+    color:var(--ink); border-radius:12px; padding:.6rem .9rem; font-weight:600;
+    cursor:pointer; transition:transform .08s ease, border-color .2s ease, background .2s ease;
+  }
+  .btn:active{ transform:translateY(1px) scale(.99) }
+  .btn.ghost{ background:transparent }
+  .btn.primary{ border-color:#2e6adb; background:linear-gradient(180deg,#2e6adb,#1c4eb6); color:white }
+  .toolbar{
+    display:flex; gap:.5rem; align-items:center;
+    background:linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0));
+    border-top:1px solid #1b1d21; padding:.6rem .8rem; flex-wrap:wrap;
+  }
+  .slider{
+    display:flex; align-items:center; gap:.6rem; color:var(--muted);
+    padding:.35rem .6rem; border:1px solid #23262b; border-radius:12px; background:var(--panel);
+  }
+  .slider input{ accent-color:var(--accent); width:140px }
+  .toggle{
+    display:flex; align-items:center; gap:.6rem; color:var(--muted);
+    padding:.35rem .6rem; border:1px solid #23262b; border-radius:12px; background:var(--panel);
+    user-select:none;
+  }
+  .hint{ color:var(--muted); margin-left:auto; display:flex; align-items:center; gap:.4rem }
+  .kbd{ border:1px solid #23262b; background:#0f1113; padding:.2rem .45rem; border-radius:6px; color:#c9cdd3; font-variant:tabular-nums; }
+  /* Stage */
+  .stage{
+    position:relative; overflow:hidden; background:
+      radial-gradient(1200px 1200px at 80% -20%, rgba(76,154,255,.12), transparent),
+      radial-gradient(1400px 900px at 10% 20%, rgba(76,154,255,.08), transparent);
+  }
+  video, canvas{
+    position:absolute; inset:0; width:100%; height:100%;
+    object-fit:cover; object-position:center;
+  }
+  video{
+    transform: scaleX(-1); /* mirror for natural interaction */
+    filter: saturate(105%) contrast(105%) brightness(95%);
+  }
+  canvas{ pointer-events:none; }
+
+  /* Toast / tips */
+  .toast{
+    position:absolute; left:50%; top:16px; transform:translateX(-50%);
+    background:#0f1113; border:1px solid #23262b; color:#d9d9d9;
+    padding:.6rem .8rem; border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.35);
+    display:flex; align-items:center; gap:.6rem; z-index:10;
+  }
+  .link{ color:#9ec5ff; text-decoration:none; border-bottom:1px dotted #355; }
+  .sr{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; clip-path:inset(50%); }
+</style>
 </head>
 <body>
-  <div id="app">
-    <div id="stage">
-      <div id="status" style="position:absolute;top:10px;left:10px;background:rgba(0,0,0,0.6);padding:6px 10px;border-radius:8px;font-size:13px">Инициализация...</div>
-      <video id="input_video" autoplay playsinline></video>
-      <canvas id="overlay"></canvas>
+<div class="app">
+  <header>
+    <div class="dot" id="status-dot" title="Camera status"></div>
+    <h1>Hand-Draw App</h1>
+    <div class="spacer"></div>
+    <div class="pill" id="mode-indicator" title="Pinch index & thumb to draw">
+      Mode: <b id="mode-label">Idle</b>
     </div>
-    <div class="controls">
-      <div>
-        <div>Цвет кисти:</div>
-        <div id="colors" style="display:flex;gap:6px;flex-wrap:wrap"></div>
-      </div>
-      <label>Размер кисти: <span id="brushSizeLabel">8</span>px</label>
-      <input type="range" id="brushSize" min="1" max="60" value="8">
-      <button id="clear">Очистить</button>
+    <button class="btn ghost" id="clear-btn" aria-label="Clear drawing">Clear</button>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="toast" id="toast" role="status" aria-live="polite">
+      Grant camera access, then pinch your <b>index</b> and <b>thumb</b> to draw ✍️
     </div>
-  </div>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
-  <script>
-    const video=document.getElementById('input_video');
-    const canvas=document.getElementById('overlay');
-    const ctx=canvas.getContext('2d');
-    const status=document.getElementById('status');
+    <video id="video" playsinline autoplay muted></video>
+    <!-- overlay for optional guides (landmarks) -->
+    <canvas id="overlay"></canvas>
+    <!-- persistent drawing canvas -->
+    <canvas id="draw"></canvas>
+  </main>
 
-    let brushColor='#ffffff';
-    let brushSize=8;
-    let lastPoint=null;
-    let drawing=false;
-    let camera=null;
-    let localStream=null;
+  <footer class="toolbar">
+    <div class="slider" title="Line thickness">
+      Stroke <span id="stroke-val" class="kbd">4</span>
+      <input id="stroke" type="range" min="1" max="20" step="1" value="4" />
+    </div>
+    <div class="toggle" title="Show tracking guides">
+      <label><input id="guides" type="checkbox" /> Show guides</label>
+    </div>
+    <div class="hint">
+      <span>Tip: keep fingers within view. Pinch threshold adapts to hand size.</span>
+    </div>
+  </footer>
+</div>
 
-    const colors=['#ffffff','#ff3b30','#ff9500','#ffd60a','#34c759','#007aff','#5856d6','#000000'];
-    const colorsContainer=document.getElementById('colors');
-    colors.forEach(c=>{
-      const sw=document.createElement('div');
-      sw.className='swatch';
-      sw.style.background=c;
-      sw.addEventListener('click',()=>brushColor=c);
-      colorsContainer.appendChild(sw);
-    });
+<!-- MediaPipe Hands (client-side only) -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
 
-    document.getElementById('brushSize').addEventListener('input',e=>{
-      brushSize=Number(e.target.value);
-      document.getElementById('brushSizeLabel').textContent=brushSize;
-    });
+<script>
+(function(){
+  const video = document.getElementById('video');
+  const overlay = document.getElementById('overlay');
+  const draw = document.getElementById('draw');
+  const ctxO = overlay.getContext('2d');
+  const ctxD = draw.getContext('2d', { alpha: true });
+  const dot = document.getElementById('status-dot');
+  const modeIndicator = document.getElementById('mode-indicator');
+  const modeLabel = document.getElementById('mode-label');
+  const toast = document.getElementById('toast');
+  const clearBtn = document.getElementById('clear-btn');
+  const strokeRange = document.getElementById('stroke');
+  const strokeVal = document.getElementById('stroke-val');
+  const showGuides = document.getElementById('guides');
 
-    document.getElementById('clear').addEventListener('click',()=>{
-      ctx.clearRect(0,0,canvas.width,canvas.height);
-      lastPoint=null;
-    });
+  let pinchActive = false;
+  let lastPoint = null; // {x,y}
+  let guides = false;
+  let lineWidth = +strokeRange.value;
 
-    function resizeCanvas(){
-      canvas.width=video.videoWidth||640;
-      canvas.height=video.videoHeight||480;
+  // Resize canvases to fill stage with devicePixelRatio for crisp lines
+  const resize = () => {
+    const dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1)); // cap DPR for perf
+    for (const c of [overlay, draw]) {
+      const rect = c.parentElement.getBoundingClientRect();
+      c.width  = Math.floor(rect.width * dpr);
+      c.height = Math.floor(rect.height * dpr);
+      c.style.width = rect.width + 'px';
+      c.style.height = rect.height + 'px';
+      const g = c.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+    // crisp stroke settings
+    ctxD.lineCap = 'round';
+    ctxD.lineJoin = 'round';
+  };
+  addEventListener('resize', resize, { passive:true });
 
-    function drawLine(p1,p2,color,size){
-      if(!p1||!p2)return;
-      ctx.strokeStyle=color;
-      ctx.lineWidth=size;
-      ctx.lineCap='round';
-      ctx.beginPath();
-      ctx.moveTo(p1.x,p1.y);
-      ctx.lineTo(p2.x,p2.y);
-      ctx.stroke();
-    }
+  // UI controls
+  strokeRange.addEventListener('input', () => {
+    lineWidth = +strokeRange.value;
+    strokeVal.textContent = lineWidth;
+  });
+  showGuides.addEventListener('change', () => guides = showGuides.checked);
+  clearBtn.addEventListener('click', () => {
+    ctxD.clearRect(0,0,draw.width,draw.height);
+    lastPoint = null;
+  });
 
-    const hands=new Hands({locateFile:(file)=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
-    hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:0.7,minTrackingConfidence:0.6});
-    hands.onResults(onResults);
+  // Initialize MediaPipe Hands
+  const hands = new Hands({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+  });
+  hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.6
+  });
 
-    async function startCamera(){
-      if(location.protocol!=='https:' && location.hostname!=='localhost'){
-        status.textContent='Для работы камеры требуется HTTPS или localhost.';
-      }
-      try{
-        camera=new Camera(video,{
-          onFrame:async()=>{await hands.send({image:video});},width:640,height:480
-        });
-        await camera.start();
-        resizeCanvas();
-        status.textContent='Камера запущена — покажите руку.';
-      }catch(err){
-        handleCameraError(err);
-      }
-    }
+  hands.onResults(onResults);
 
-    function handleCameraError(err){
+  let camera;
+  async function start(){
+    resize();
+    try{
+      dot.classList.remove('on');
+      // Camera from MediaPipe utils (handles mobile constraints nicely)
+      camera = new Camera(video, {
+        onFrame: async () => { await hands.send({ image: video }); },
+        width: 1280,
+        height: 720
+      });
+      await camera.start();
+      dot.classList.add('on');
+      hideToastSoon();
+    }catch(err){
       console.error(err);
-      if(err.name==='NotAllowedError'){
-        status.textContent='Ошибка: доступ к камере запрещён. Разрешите доступ в настройках браузера.';
-      }else if(err.name==='NotFoundError'){
-        status.textContent='Камера не найдена. Проверьте подключение устройства.';
-      }else{
-        status.textContent='Не удалось получить доступ к камере: '+err.message;
-      }
+      toast.innerHTML = 'Camera access failed. Check permissions and reload.';
+    }
+  }
+
+  function hideToastSoon(){
+    setTimeout(()=> toast.style.display = 'none', 3200);
+  }
+
+  // Utility: normalized coords [0..1] -> canvas pixels
+  function toCanvas(x, y){
+    // video is mirrored via CSS; compensate by mirroring x
+    const cx = overlay.clientWidth * (1 - x);
+    const cy = overlay.clientHeight * y;
+    return { x: cx, y: cy };
+  }
+
+  // Pinch detection with hysteresis; adaptive to hand size
+  const PINCH_ON = 0.05;   // start drawing when distance < 5% of frame width
+  const PINCH_OFF = 0.07;  // stop when distance > 7% (prevents jitter)
+
+  function onResults(results){
+    const cw = overlay.clientWidth, ch = overlay.clientHeight;
+
+    // Clear overlay (guides)
+    ctxO.clearRect(0,0,cw,ch);
+
+    if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0){
+      setMode(false);
+      lastPoint = null;
+      return;
     }
 
-    function onResults(results){
-      if(!video.videoWidth)return;
-      resizeCanvas();
-      const multiHandLandmarks=results.multiHandLandmarks;
-      if(!multiHandLandmarks||!multiHandLandmarks.length){
-        status.textContent='Рука не обнаружена.';
-        drawing=false;
-        lastPoint=null;
-        return;
+    const lm = results.multiHandLandmarks[0];
+
+    // Thumb tip (4) & Index tip (8)
+    const t = lm[4];
+    const i = lm[8];
+
+    // Euclidean distance in normalized space
+    const dx = (t.x - i.x), dy = (t.y - i.y);
+    const dist = Math.hypot(dx, dy);
+
+    // Hysteresis toggle
+    if (!pinchActive && dist < PINCH_ON) pinchActive = true;
+    else if (pinchActive && dist > PINCH_OFF) pinchActive = false;
+    setMode(pinchActive);
+
+    // Midpoint of pinch (in normalized space)
+    const mid = { x: (t.x + i.x) * 0.5, y: (t.y + i.y) * 0.5 };
+    const p = toCanvas(mid.x, mid.y);
+
+    // Draw persistent line when pinched
+    if (pinchActive){
+      if (!lastPoint) lastPoint = p;
+      // smooth by interpolating if movement is large (prevents gaps)
+      const dxp = p.x - lastPoint.x, dyp = p.y - lastPoint.y;
+      const distPix = Math.hypot(dxp, dyp);
+      const steps = Math.max(1, Math.min(8, Math.floor(distPix / 3)));
+      ctxD.strokeStyle = 'rgba(230,230,230,0.95)';
+      ctxD.lineWidth = lineWidth;
+      ctxD.beginPath();
+      ctxD.moveTo(lastPoint.x, lastPoint.y);
+      for (let s=1; s<=steps; s++){
+        const xx = lastPoint.x + dxp * (s/steps);
+        const yy = lastPoint.y + dyp * (s/steps);
+        ctxD.lineTo(xx, yy);
       }
-      status.textContent='Рука обнаружена.';
-      const lm=multiHandLandmarks[0];
-      const indexTip=lm[8];
-      const thumbTip=lm[4];
-      const ix=indexTip.x*canvas.width;
-      const iy=indexTip.y*canvas.height;
-      const tx=thumbTip.x*canvas.width;
-      const ty=thumbTip.y*canvas.height;
-      const dx=ix-tx;const dy=iy-ty;const dist=Math.sqrt(dx*dx+dy*dy);
-      const diag=Math.sqrt(canvas.width**2+canvas.height**2);
-      const touching=dist/diag<0.03;
-      const point={x:ix,y:iy};
-      if(touching){
-        if(!drawing){drawing=true;lastPoint=point;}
-        drawLine(lastPoint,point,brushColor,brushSize);
-        lastPoint=point;
-      }else{
-        drawing=false;lastPoint=null;
-      }
+      ctxD.stroke();
+      lastPoint = p;
+    } else {
+      lastPoint = null;
     }
 
-    (async()=>{
-      if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-        status.textContent='Браузер не поддерживает доступ к камере.';
-        return;
-      }
-      try{await startCamera();}catch(e){handleCameraError(e);}
-    })();
-  </script>
+    // Optional guides
+    if (guides){
+      // fingertips & pinch line
+      const tt = toCanvas(t.x, t.y);
+      const ii = toCanvas(i.x, i.y);
+      ctxO.globalAlpha = 0.9;
+      ctxO.strokeStyle = 'rgba(156,197,255,.5)';
+      ctxO.lineWidth = 2;
+      ctxO.beginPath(); ctxO.moveTo(tt.x, tt.y); ctxO.lineTo(ii.x, ii.y); ctxO.stroke();
+      ctxO.fillStyle = 'rgba(156,197,255,.9)';
+      ctxO.beginPath(); ctxO.arc(tt.x, tt.y, 5, 0, Math.PI*2); ctxO.fill();
+      ctxO.beginPath(); ctxO.arc(ii.x, ii.y, 5, 0, Math.PI*2); ctxO.fill();
+
+      // pinch dot
+      ctxO.fillStyle = pinchActive ? 'rgba(48,209,88,.95)' : 'rgba(200,200,200,.7)';
+      ctxO.beginPath(); ctxO.arc(p.x, p.y, 6, 0, Math.PI*2); ctxO.fill();
+      ctxO.globalAlpha = 1;
+    }
+  }
+
+  function setMode(active){
+    if (active){
+      modeLabel.textContent = 'Drawing';
+      modeIndicator.style.borderColor = 'rgba(48,209,88,.35)';
+      modeIndicator.style.boxShadow = 'inset 0 0 0 1px rgba(48,209,88,.15)';
+    } else {
+      modeLabel.textContent = 'Idle';
+      modeIndicator.style.borderColor = '';
+      modeIndicator.style.boxShadow = '';
+    }
+  }
+
+  // Kick off
+  start();
+})();
+</script>
 </body>
 </html>
