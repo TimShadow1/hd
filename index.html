@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>HandDraw</title>
+  <style>
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:#0f1724;color:#e6eef8;display:flex;align-items:center;justify-content:center}
+    #app{width:100%;max-width:1000px;height:80vh;background:#0b1220;border-radius:12px;overflow:hidden;display:grid;grid-template-columns:1fr 300px;box-shadow:0 8px 40px rgba(2,6,23,0.6)}
+    #stage{position:relative;background:#000;display:flex;align-items:center;justify-content:center}
+    video{display:none}
+    canvas{width:100%;height:100%;display:block}
+    .controls{padding:16px;display:flex;flex-direction:column;gap:12px;background:rgba(255,255,255,0.03)}
+    .swatch{width:30px;height:30px;border-radius:6px;cursor:pointer;border:2px solid rgba(255,255,255,0.1)}
+    button{padding:8px 12px;border-radius:6px;border:none;background:#0ea5a0;color:#042023;cursor:pointer}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="stage">
+      <div id="status" style="position:absolute;top:10px;left:10px;background:rgba(0,0,0,0.6);padding:6px 10px;border-radius:8px;font-size:13px">Инициализация...</div>
+      <video id="input_video" autoplay playsinline></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    <div class="controls">
+      <div>
+        <div>Цвет кисти:</div>
+        <div id="colors" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      </div>
+      <label>Размер кисти: <span id="brushSizeLabel">8</span>px</label>
+      <input type="range" id="brushSize" min="1" max="60" value="8">
+      <button id="clear">Очистить</button>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script>
+    const video=document.getElementById('input_video');
+    const canvas=document.getElementById('overlay');
+    const ctx=canvas.getContext('2d');
+    const status=document.getElementById('status');
+
+    let brushColor='#ffffff';
+    let brushSize=8;
+    let lastPoint=null;
+    let drawing=false;
+    let camera=null;
+    let localStream=null;
+
+    const colors=['#ffffff','#ff3b30','#ff9500','#ffd60a','#34c759','#007aff','#5856d6','#000000'];
+    const colorsContainer=document.getElementById('colors');
+    colors.forEach(c=>{
+      const sw=document.createElement('div');
+      sw.className='swatch';
+      sw.style.background=c;
+      sw.addEventListener('click',()=>brushColor=c);
+      colorsContainer.appendChild(sw);
+    });
+
+    document.getElementById('brushSize').addEventListener('input',e=>{
+      brushSize=Number(e.target.value);
+      document.getElementById('brushSizeLabel').textContent=brushSize;
+    });
+
+    document.getElementById('clear').addEventListener('click',()=>{
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      lastPoint=null;
+    });
+
+    function resizeCanvas(){
+      canvas.width=video.videoWidth||640;
+      canvas.height=video.videoHeight||480;
+    }
+
+    function drawLine(p1,p2,color,size){
+      if(!p1||!p2)return;
+      ctx.strokeStyle=color;
+      ctx.lineWidth=size;
+      ctx.lineCap='round';
+      ctx.beginPath();
+      ctx.moveTo(p1.x,p1.y);
+      ctx.lineTo(p2.x,p2.y);
+      ctx.stroke();
+    }
+
+    const hands=new Hands({locateFile:(file)=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+    hands.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:0.7,minTrackingConfidence:0.6});
+    hands.onResults(onResults);
+
+    async function startCamera(){
+      if(location.protocol!=='https:' && location.hostname!=='localhost'){
+        status.textContent='Для работы камеры требуется HTTPS или localhost.';
+      }
+      try{
+        camera=new Camera(video,{
+          onFrame:async()=>{await hands.send({image:video});},width:640,height:480
+        });
+        await camera.start();
+        resizeCanvas();
+        status.textContent='Камера запущена — покажите руку.';
+      }catch(err){
+        handleCameraError(err);
+      }
+    }
+
+    function handleCameraError(err){
+      console.error(err);
+      if(err.name==='NotAllowedError'){
+        status.textContent='Ошибка: доступ к камере запрещён. Разрешите доступ в настройках браузера.';
+      }else if(err.name==='NotFoundError'){
+        status.textContent='Камера не найдена. Проверьте подключение устройства.';
+      }else{
+        status.textContent='Не удалось получить доступ к камере: '+err.message;
+      }
+    }
+
+    function onResults(results){
+      if(!video.videoWidth)return;
+      resizeCanvas();
+      const multiHandLandmarks=results.multiHandLandmarks;
+      if(!multiHandLandmarks||!multiHandLandmarks.length){
+        status.textContent='Рука не обнаружена.';
+        drawing=false;
+        lastPoint=null;
+        return;
+      }
+      status.textContent='Рука обнаружена.';
+      const lm=multiHandLandmarks[0];
+      const indexTip=lm[8];
+      const thumbTip=lm[4];
+      const ix=indexTip.x*canvas.width;
+      const iy=indexTip.y*canvas.height;
+      const tx=thumbTip.x*canvas.width;
+      const ty=thumbTip.y*canvas.height;
+      const dx=ix-tx;const dy=iy-ty;const dist=Math.sqrt(dx*dx+dy*dy);
+      const diag=Math.sqrt(canvas.width**2+canvas.height**2);
+      const touching=dist/diag<0.03;
+      const point={x:ix,y:iy};
+      if(touching){
+        if(!drawing){drawing=true;lastPoint=point;}
+        drawLine(lastPoint,point,brushColor,brushSize);
+        lastPoint=point;
+      }else{
+        drawing=false;lastPoint=null;
+      }
+    }
+
+    (async()=>{
+      if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+        status.textContent='Браузер не поддерживает доступ к камере.';
+        return;
+      }
+      try{await startCamera();}catch(e){handleCameraError(e);}
+    })();
+  </script>
+</body>
+</html>
